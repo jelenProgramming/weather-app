@@ -51,7 +51,6 @@ function owmToWmo(id) {
 const num = a => a.filter(v => typeof v === 'number' && !Number.isNaN(v))
 const mean = a => a.reduce((x, y) => x + y, 0) / a.length
 const std = a => { const m = mean(a); return Math.sqrt(mean(a.map(v => (v - m) ** 2))) }
-const median = a => { const v = num(a); if (!v.length) return NaN; const s = [...v].sort((x, y) => x - y); const n = s.length; return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2 }
 // drop the single lowest and highest reading once there are enough models, so a
 // model that is far off cannot drag the consensus. this is dynamic, per-call
 // outlier rejection: no model is ever banned, the extremes just sit out each call.

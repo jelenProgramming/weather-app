@@ -28,11 +28,6 @@ const TOON = {
 const hx = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]
 const palOf = (c, d, m) => ((m === 'toon' ? TOON : REAL)[c] || REAL.clouds)[d ? 'day' : 'night'].map(hx)
 const WET = new Set(['rain', 'drizzle', 'thunder'])
-const INK = '#1b1712'
-const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k))
-const rgbS = a => `rgb(${a[0]},${a[1]},${a[2]})`
-const light = (h, k) => rgbS(mix(hx(h), [255, 255, 255], k))
-const dark = (h, k) => rgbS(mix(hx(h), [0, 0, 0], k))
 
 export default function Sky({ weather, mode = 'real' }) {
   const ref = useRef(null)
