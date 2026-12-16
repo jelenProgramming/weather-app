@@ -1,154 +1,406 @@
-import { useMemo } from 'react'
-
-// Hyperreal SVG sky. Photographic feel comes from real atmospheric gradients, a
-// feTurbulence (Perlin) cloud layer with light + shadow passes, a bloomed sun with
-// slow god rays, film grain and a vignette. Rain/snow are animated SVG particle
-// tiles; thunder flashes. All motion is transform/opacity only (GPU friendly) and
-// respects prefers-reduced-motion via the .reduce class on <html>.
-// Techniques hand-built from researched tutorials (see AGENT-MEMORY.md). No canvas.
+import { useEffect, useRef } from 'react'
 
 const WET = new Set(['rain', 'drizzle', 'thunder'])
+const MAX_PIXELS = 1650000
 
 const GRAD = {
-  clear: { day: ['#124a92', '#2f78c4', '#6aa7dd', '#bcdcf2', '#eef1e6'], night: ['#070d20', '#0f1a3a', '#1d2b52', '#38466e'] },
-  partly: { day: ['#1650a0', '#3f86cf', '#82b4e2', '#cfe4f5', '#e9f0ea'], night: ['#0a1230', '#152449', '#28396a', '#41527e'] },
-  clouds: { day: ['#5f7285', '#8194a6', '#aebecb', '#d3dde5'], night: ['#141b28', '#232f40', '#3a4a5f'] },
-  fog: { day: ['#9aa3ab', '#b7bfc6', '#d6dbe0', '#e6eaee'], night: ['#1a2028', '#2b333d', '#414a54'] },
-  drizzle: { day: ['#54626f', '#71808d', '#97a4b0', '#b6c1cb'], night: ['#0f151c', '#1b2530', '#2f3a46'] },
-  rain: { day: ['#20272e', '#33414b', '#51606c', '#77828d'], night: ['#0a0f16', '#151d27', '#28323e', '#3a4653'] },
-  snow: { day: ['#5b6b7d', '#8598aa', '#b8c7d4', '#dde7ef'], night: ['#1a2634', '#2e4256', '#48627d'] },
-  thunder: { day: ['#2b3038', '#3c434e', '#565d68', '#727a85'], night: ['#070a0f', '#12161d', '#20262f'] },
+  clear: { day: ['#124a92', '#2f78c4', '#6aa7dd', '#bcdcf2', '#e9eff0'], night: ['#070d20', '#0f1a3a', '#1d2b52', '#334266'] },
+  partly: { day: ['#1b56a2', '#4488ce', '#84b5e0', '#cde1f2', '#e6edf0'], night: ['#0a122c', '#152347', '#263762', '#3d4e76'] },
+  clouds: { day: ['#5b6f82', '#7e91a3', '#a9bac8', '#cfd9e2'], night: ['#121926', '#202c3d', '#35455a'] },
+  fog: { day: ['#95a0a9', '#b3bcc4', '#d2d8dd', '#e3e7eb'], night: ['#181f27', '#28313b', '#3d4752'] },
+  drizzle: { day: ['#505e6b', '#6d7c89', '#929fab', '#b1bcc6'], night: ['#0e141b', '#1a242f', '#2d3844'] },
+  rain: { day: ['#222a32', '#36444f', '#53626e', '#76828d'], night: ['#090e15', '#141c26', '#26313d', '#384451'] },
+  snow: { day: ['#5c6c7e', '#8497aa', '#b6c6d4', '#dce6ee'], night: ['#182432', '#2b3e52', '#445d77'] },
+  thunder: { day: ['#242931', '#353c47', '#4e5561', '#6a727e'], night: ['#070a0f', '#11151c', '#1e242d'] },
 }
-const CLOUD = {
-  clear: { h: 300, freq: '0.008 0.016', a: -2.2, light: '#ffffff', shadow: '#8aa8c6', op: 0.65, seed: 3 },
-  partly: { h: 340, freq: '0.008 0.015', a: -1.9, light: '#ffffff', shadow: '#88a4c0', op: 0.85, seed: 5 },
-  clouds: { h: 470, freq: '0.007 0.013', a: -1.3, light: '#e9eef4', shadow: '#5f7286', op: 1, seed: 8 },
-  fog: { h: 600, freq: '0.006 0.02', a: -0.6, light: '#dfe4e9', shadow: '#aab2ba', op: 0.9, seed: 9 },
-  drizzle: { h: 440, freq: '0.006 0.012', a: -1.3, light: '#aeb9c3', shadow: '#3f4b57', op: 1, seed: 6 },
-  rain: { h: 440, freq: '0.006 0.011', a: -1.4, light: '#9aa6b0', shadow: '#2c3843', op: 1, seed: 7 },
-  snow: { h: 380, freq: '0.007 0.013', a: -1.5, light: '#eef4fa', shadow: '#9fb1c1', op: 1, seed: 11 },
-  thunder: { h: 480, freq: '0.005 0.01', a: -1.2, light: '#6f7883', shadow: '#181c22', op: 1, seed: 13 },
+
+const CLOUD_CFG = {
+  clear: { set: 'day', opDay: 0.24, opNight: 0.14, y: 0.02, h: 0.42 },
+  partly: { set: 'day', opDay: 0.58, opNight: 0.26, y: 0.0, h: 0.56 },
+  clouds: { set: 'day', opDay: 0.84, opNight: 0.36, y: -0.04, h: 0.72 },
+  fog: { set: 'dusk', opDay: 0.48, opNight: 0.24, y: 0.06, h: 0.74 },
+  drizzle: { set: 'dusk', opDay: 0.78, opNight: 0.36, y: -0.04, h: 0.76 },
+  rain: { set: 'dusk', opDay: 0.86, opNight: 0.4, y: -0.05, h: 0.8 },
+  snow: { set: 'day', opDay: 0.7, opNight: 0.32, y: -0.02, h: 0.7 },
+  thunder: { set: 'dusk', opDay: 0.9, opNight: 0.42, y: -0.06, h: 0.82 },
+}
+
+const TEX_URLS = {
+  day: ['/clouds/day-1.webp', '/clouds/day-2.webp', '/clouds/day-3.webp'],
+  dusk: ['/clouds/dusk-1.webp', '/clouds/dusk-2.webp', '/clouds/dusk-3.webp'],
+}
+
+const imgCache = new Map()
+
+function loadTexture(url, onLoad) {
+  let entry = imgCache.get(url)
+  if (!entry) {
+    const img = new Image()
+    img.decoding = 'async'
+    entry = { img, ready: false, listeners: new Set() }
+    img.onload = () => {
+      entry.ready = true
+      entry.listeners.forEach(fn => fn())
+      entry.listeners.clear()
+    }
+    img.src = url
+    imgCache.set(url, entry)
+  }
+  if (!entry.ready && onLoad) entry.listeners.add(onLoad)
+  return entry
 }
 
 const rnd = (a, b) => a + Math.random() * (b - a)
 
+function makeParticles(cat, day, heavy) {
+  const wet = WET.has(cat)
+  const clearish = cat === 'clear' || cat === 'partly'
+
+  const stars = !day && clearish
+    ? Array.from({ length: 115 }, () => ({
+        x: Math.random(),
+        y: Math.random() * 0.62,
+        r: rnd(0.45, 1.45),
+        base: rnd(0.32, 0.95),
+        speed: rnd(0.8, 2.4),
+        phase: rnd(0, Math.PI * 2),
+      }))
+    : []
+
+  const drops = wet
+    ? Array.from({ length: Math.round(75 + heavy * 85) }, () => ({
+        x: Math.random(),
+        y: Math.random(),
+        len: rnd(cat === 'drizzle' ? 10 : 18, cat === 'drizzle' ? 18 : 38),
+        speed: rnd(cat === 'drizzle' ? 0.55 : 1.05, cat === 'drizzle' ? 0.85 : 1.55),
+        alpha: rnd(0.12, 0.36),
+        w: rnd(0.8, 1.5),
+      }))
+    : []
+
+  const flakes = cat === 'snow'
+    ? Array.from({ length: 90 }, () => ({
+        x: Math.random(),
+        y: Math.random(),
+        r: rnd(1.1, 3.1),
+        speed: rnd(0.055, 0.13),
+        sway: rnd(0.008, 0.022),
+        phase: rnd(0, Math.PI * 2),
+        alpha: rnd(0.45, 0.92),
+      }))
+    : []
+
+  const mist = cat === 'fog'
+    ? Array.from({ length: 5 }, (_, i) => ({
+        x: i * 0.28,
+        y: 0.24 + i * 0.15,
+        rx: rnd(0.45, 0.72),
+        ry: rnd(0.11, 0.19),
+        speed: (i % 2 === 0 ? 1 : -1) * rnd(0.006, 0.014),
+        alpha: rnd(0.14, 0.26),
+      }))
+    : []
+
+  return { stars, drops, flakes, mist }
+}
+
 export default function SkyReal({ weather }) {
+  const ref = useRef(null)
   const cat = weather?.category || 'clouds'
   const day = weather?.isDay ?? true
   const wind = weather?.windKph ?? 8
   const precip = weather?.precip ?? 0
-  const tod = day ? 'day' : 'night'
-  const stops = (GRAD[cat] || GRAD.clouds)[tod]
-  const cl = CLOUD[cat] || CLOUD.clouds
-  const clearish = cat === 'clear' || cat === 'partly'
-  const wet = WET.has(cat)
-  const heavy = Math.min(1, precip / 5)
 
-  // particle tiles (memoised so they do not reshuffle each render)
-  const streaks = useMemo(() => Array.from({ length: wet ? Math.round(60 + heavy * 60) : 0 }, () => ({
-    x: rnd(-40, 840), y: rnd(0, 600), len: rnd(cat === 'drizzle' ? 8 : 14, cat === 'drizzle' ? 16 : 34),
-    o: rnd(0.12, 0.42), w: rnd(0.8, 1.7),
-  })), [cat, wet, heavy])
-  const flakes = useMemo(() => Array.from({ length: cat === 'snow' ? 70 : 0 }, () => ({
-    x: rnd(0, 800), y: rnd(0, 600), r: rnd(1.2, 3.2), o: rnd(0.5, 1), d: rnd(0, 6),
-  })), [cat])
-  const stars = useMemo(() => Array.from({ length: !day && clearish ? 110 : 0 }, () => ({
-    x: rnd(0, 800), y: rnd(0, 360), r: rnd(0.3, 1.5), o: rnd(0.3, 1), d: rnd(0, 4),
-  })), [day, clearish])
+  useEffect(() => {
+    const canvas = ref.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d', { alpha: false })
+    if (!ctx) return
 
-  const slant = Math.min(14, 4 + wind * 0.25)
-  const fallDur = (cat === 'drizzle' ? 0.9 : 0.5) + (1 - heavy) * 0.3
+    const ac = new AbortController()
+    const { signal } = ac
+    const mql = window.matchMedia('(prefers-reduced-motion: reduce)')
+    let reduced = mql.matches
 
-  return (
-    <svg className="sky" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <defs>
-        <linearGradient id="srSky" x1="0" y1="0" x2="0" y2="1">
-          {stops.map((c, i) => <stop key={i} offset={i / (stops.length - 1)} stopColor={c} />)}
-        </linearGradient>
-        <filter id="srClouds" x="-20%" y="-20%" width="140%" height="140%">
-          <feTurbulence type="fractalNoise" baseFrequency={cl.freq} numOctaves="5" seed={cl.seed} result="n" />
-          <feColorMatrix in="n" type="matrix" values={`0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 ${cl.a} 1.05`} result="a" />
-          <feGaussianBlur in="a" stdDeviation="2.6" result="ab" />
-          <feOffset in="ab" dx="5" dy="9" result="sh" />
-          <feFlood floodColor={cl.shadow} result="sc" /><feComposite in="sc" in2="sh" operator="in" result="shc" />
-          <feFlood floodColor={cl.light} result="lc" /><feComposite in="lc" in2="ab" operator="in" result="lcc" />
-          <feMerge><feMergeNode in="shc" /><feMergeNode in="lcc" /></feMerge>
-        </filter>
-        <filter id="srGrain"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" result="g" />
-          <feColorMatrix in="g" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.035 0" /></filter>
-        <radialGradient id="srSun" cx="0.5" cy="0.5" r="0.5">
-          <stop offset="0" stopColor="#fffef6" /><stop offset="0.22" stopColor="#fff6d8" />
-          <stop offset="0.55" stopColor="#ffe9a8" stopOpacity="0.5" /><stop offset="1" stopColor="#ffe9a8" stopOpacity="0" />
-        </radialGradient>
-        <radialGradient id="srMoon" cx="0.5" cy="0.5" r="0.5">
-          <stop offset="0" stopColor="#eef2ff" /><stop offset="0.3" stopColor="#dfe6fb" stopOpacity="0.7" /><stop offset="1" stopColor="#dfe6fb" stopOpacity="0" />
-        </radialGradient>
-        <radialGradient id="srVig" cx="0.5" cy="0.46" r="0.8">
-          <stop offset="0.55" stopColor="#000" stopOpacity="0" /><stop offset="1" stopColor={day ? '#0a1c33' : '#000'} stopOpacity={wet || !day ? 0.4 : 0.26} />
-        </radialGradient>
-        <mask id="srCloudMask"><rect width="800" height={cl.h} fill="url(#srCloudMaskG)" /></mask>
-        <linearGradient id="srCloudMaskG" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#fff" stopOpacity={cat === 'fog' ? 0.9 : 0.35} />
-          <stop offset="0.5" stopColor="#fff" stopOpacity="0.9" /><stop offset="0.85" stopColor="#fff" stopOpacity="0" />
-        </linearGradient>
-      </defs>
+    const tod = day ? 'day' : 'night'
+    const stops = (GRAD[cat] || GRAD.clouds)[tod]
+    const cfg = CLOUD_CFG[cat] || CLOUD_CFG.clouds
+    const texSet = day ? cfg.set : 'dusk'
+    const wet = WET.has(cat)
+    const clearish = cat === 'clear' || cat === 'partly'
+    const heavy = Math.min(1, precip / 5)
+    const windFactor = Math.max(0.4, Math.min(2.6, 0.55 + wind * 0.04))
+    const slant = Math.min(22, 5 + wind * 0.35)
 
-      <rect width="800" height="600" fill="url(#srSky)" />
+    const particles = makeParticles(cat, day, heavy)
+    const state = {
+      w: 0,
+      h: 0,
+      dpr: 1,
+      t: 0,
+      flash: 0,
+      nextFlash: rnd(4.5, 10),
+      raf: 0,
+      lastTs: 0,
+    }
 
-      {/* stars */}
-      {stars.length > 0 && <g>{stars.map((s, i) =>
-        <circle key={i} className="sr-star" cx={s.x} cy={s.y} r={s.r} fill="#fff" opacity={s.o} style={{ animationDelay: `${s.d}s` }} />)}</g>}
+    const scheduleStatic = () => {
+      if (reduced || document.hidden) draw(0)
+    }
+    const textures = TEX_URLS[texSet].map(url => loadTexture(url, scheduleStatic))
 
-      {/* sun + god rays (day, clear-ish) */}
-      {day && clearish && <>
-        <rect width="800" height="600" fill="url(#srSun)" transform="translate(300 -120)" />
-        <g className="sr-rays" style={{ transformOrigin: '600px 150px' }}>
-          {Array.from({ length: 16 }, (_, i) => {
-            const ang = (i / 16) * Math.PI * 2
-            return <line key={i} x1={600 + Math.cos(ang) * 55} y1={150 + Math.sin(ang) * 55}
-              x2={600 + Math.cos(ang) * 900} y2={150 + Math.sin(ang) * 900} stroke="#fff6d0" strokeOpacity="0.05" strokeWidth="18" />
-          })}
-        </g>
-        <circle className="sr-bloom" cx="600" cy="150" r="46" fill="#fffdf3" style={{ transformOrigin: '600px 150px' }} />
-      </>}
+    function resize() {
+      const rect = canvas.getBoundingClientRect()
+      const w = Math.max(1, Math.round(rect.width || window.innerWidth))
+      const h = Math.max(1, Math.round(rect.height || window.innerHeight))
+      let dpr = Math.min(window.devicePixelRatio || 1, 2)
+      if (w * dpr * h * dpr > MAX_PIXELS) {
+        dpr = Math.sqrt(MAX_PIXELS / (w * h))
+      }
+      state.w = w
+      state.h = h
+      state.dpr = dpr
+      canvas.width = Math.max(1, Math.round(w * dpr))
+      canvas.height = Math.max(1, Math.round(h * dpr))
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      draw(0)
+    }
 
-      {/* moon (night, clear-ish) */}
-      {!day && clearish && <>
-        <rect width="800" height="600" fill="url(#srMoon)" transform="translate(300 -150)" />
-        <circle cx="600" cy="150" r="38" fill="#eff3ff" /><circle cx="612" cy="142" r="38" fill={stops[1]} opacity="0.35" />
-      </>}
+    function drawGradient(w, h) {
+      const g = ctx.createLinearGradient(0, 0, 0, h)
+      stops.forEach((c, i) => g.addColorStop(i / (stops.length - 1), c))
+      ctx.fillStyle = g
+      ctx.fillRect(0, 0, w, h)
+    }
 
-      {/* drifting clouds */}
-      <g mask="url(#srCloudMask)" opacity={cl.op}>
-        <g className="sr-clouds"><rect x="-200" width="1200" height={cl.h} filter="url(#srClouds)" /></g>
-      </g>
+    function drawCelestial(w, h, t) {
+      if (!clearish) return
+      const cx = w * 0.76
+      const cy = h * 0.22
+      if (day) {
+        const glow = ctx.createRadialGradient(cx, cy, 4, cx, cy, Math.max(w, h) * 0.42)
+        glow.addColorStop(0, 'rgba(255, 253, 240, 0.92)')
+        glow.addColorStop(0.14, 'rgba(255, 245, 214, 0.56)')
+        glow.addColorStop(0.45, 'rgba(255, 232, 178, 0.16)')
+        glow.addColorStop(1, 'rgba(255, 232, 178, 0)')
+        ctx.fillStyle = glow
+        ctx.fillRect(0, 0, w, h)
+      } else {
+        ctx.fillStyle = '#ffffff'
+        for (const s of particles.stars) {
+          const tw = 0.6 + 0.4 * Math.sin(t * s.speed + s.phase)
+          ctx.globalAlpha = s.base * tw
+          ctx.beginPath()
+          ctx.arc(s.x * w, s.y * h, s.r, 0, Math.PI * 2)
+          ctx.fill()
+        }
+        ctx.globalAlpha = 1
 
-      {/* rain: two stacked tiles translated for a seamless loop */}
-      {wet && <g className="sr-rain" style={{ animationDuration: `${fallDur}s` }}>
-        {[0, -600].map(off => <g key={off} transform={`translate(0 ${off})`}>
-          {streaks.map((d, i) => <line key={i} x1={d.x} y1={d.y} x2={d.x + slant} y2={d.y + d.len}
-            stroke={day ? '#dbe6f2' : '#aebccf'} strokeOpacity={d.o} strokeWidth={d.w} strokeLinecap="round" />)}
-        </g>)}
-      </g>}
+        const halo = ctx.createRadialGradient(cx, cy, 6, cx, cy, Math.min(w, h) * 0.24)
+        halo.addColorStop(0, 'rgba(232, 240, 255, 0.52)')
+        halo.addColorStop(0.35, 'rgba(204, 218, 248, 0.16)')
+        halo.addColorStop(1, 'rgba(204, 218, 248, 0)')
+        ctx.fillStyle = halo
+        ctx.fillRect(0, 0, w, h)
 
-      {/* snow */}
-      {cat === 'snow' && <g className="sr-snow">
-        {[0, -600].map(off => <g key={off} transform={`translate(0 ${off})`}>
-          {flakes.map((f, i) => <circle key={i} cx={f.x} cy={f.y} r={f.r} fill="#fff" opacity={f.o} />)}
-        </g>)}
-      </g>}
+        ctx.fillStyle = '#eff3ff'
+        ctx.beginPath()
+        ctx.arc(cx, cy, 24, 0, Math.PI * 2)
+        ctx.fill()
+      }
+    }
 
-      {/* thunder flash */}
-      {cat === 'thunder' && <rect className="sr-flash" width="800" height="600" fill="#e9f0ff" />}
+    function drawClouds(w, h, t) {
+      const baseOp = day ? cfg.opDay : cfg.opNight
+      const layerSpecs = [
+        { idx: 0, speed: 5.5, yOff: 0, hScale: 1.0, op: 0.72 },
+        { idx: 1, speed: 9.5, yOff: 0.05, hScale: 0.92, op: 0.85 },
+        { idx: 2, speed: 14.5, yOff: 0.11, hScale: 0.82, op: 0.62 },
+      ]
 
-      {/* wet ground darkening */}
-      {wet && <rect width="800" height="200" y="440" fill="url(#srGroundG)" />}
-      <linearGradient id="srGroundG" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stopColor="#0d1319" stopOpacity="0" /><stop offset="1" stopColor="#0d1319" stopOpacity="0.42" />
-      </linearGradient>
+      for (const layer of layerSpecs) {
+        const entry = textures[layer.idx]
+        if (!entry?.ready || !entry.img.naturalWidth) continue
+        const img = entry.img
+        const drawH = Math.max(220, h * cfg.h * layer.hScale)
+        const drawW = drawH * (img.naturalWidth / img.naturalHeight)
+        const y = h * (cfg.y + layer.yOff)
+        const drift = (t * layer.speed * windFactor) % drawW
+        let x = -drift
+        if (x > 0) x -= drawW
 
-      <rect width="800" height="600" fill="url(#srVig)" />
-      <rect width="800" height="600" filter="url(#srGrain)" opacity="0.5" />
-    </svg>
-  )
+        ctx.globalAlpha = Math.min(1, baseOp * layer.op)
+        while (x < w) {
+          ctx.drawImage(img, x, y, drawW + 1, drawH)
+          x += drawW
+        }
+      }
+      ctx.globalAlpha = 1
+
+      if (!day) {
+        ctx.fillStyle = 'rgba(8, 14, 26, 0.34)'
+        ctx.fillRect(0, 0, w, h)
+      }
+    }
+
+    function drawMist(w, h, t) {
+      if (cat !== 'fog') return
+      const col = day ? '234, 239, 244' : '116, 130, 148'
+      for (const m of particles.mist) {
+        const cx = (((m.x + t * m.speed) % 1.4) + 1.4) % 1.4 - 0.2
+        const x = cx * w
+        const y = m.y * h
+        const rx = m.rx * w
+        const ry = m.ry * h
+        ctx.save()
+        ctx.translate(x, y)
+        ctx.scale(1, ry / rx)
+        const g = ctx.createRadialGradient(0, 0, rx * 0.08, 0, 0, rx)
+        g.addColorStop(0, `rgba(${col}, ${m.alpha})`)
+        g.addColorStop(0.6, `rgba(${col}, ${m.alpha * 0.45})`)
+        g.addColorStop(1, `rgba(${col}, 0)`)
+        ctx.fillStyle = g
+        ctx.beginPath()
+        ctx.arc(0, 0, rx, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.restore()
+      }
+    }
+
+    function drawPrecip(w, h, dt) {
+      if (wet) {
+        ctx.strokeStyle = day ? '#dce7f2' : '#aebccf'
+        ctx.lineCap = 'round'
+        for (const d of particles.drops) {
+          if (dt > 0) {
+            d.y += d.speed * dt
+            d.x += (slant / Math.max(w, 320)) * d.speed * dt * 2.4
+            if (d.y > 1.08) { d.y -= 1.16; d.x = Math.random() }
+            if (d.x > 1.08) d.x -= 1.16
+          }
+          const px = d.x * w
+          const py = d.y * h
+          ctx.globalAlpha = d.alpha
+          ctx.lineWidth = d.w
+          ctx.beginPath()
+          ctx.moveTo(px, py)
+          ctx.lineTo(px + slant * (d.len / 28), py + d.len)
+          ctx.stroke()
+        }
+        ctx.globalAlpha = 1
+      } else if (cat === 'snow') {
+        ctx.fillStyle = '#ffffff'
+        for (const f of particles.flakes) {
+          if (dt > 0) {
+            f.y += f.speed * dt
+            f.x += Math.sin(state.t * 0.9 + f.phase) * f.sway * dt
+            if (f.y > 1.04) { f.y = -0.04; f.x = Math.random() }
+            if (f.x < -0.04) f.x += 1.08
+            if (f.x > 1.04) f.x -= 1.08
+          }
+          ctx.globalAlpha = f.alpha
+          ctx.beginPath()
+          ctx.arc(f.x * w, f.y * h, f.r, 0, Math.PI * 2)
+          ctx.fill()
+        }
+        ctx.globalAlpha = 1
+      }
+    }
+
+    function drawThunder(w, h, dt) {
+      if (cat !== 'thunder' || reduced) return
+      if (dt > 0) {
+        state.nextFlash -= dt
+        if (state.nextFlash <= 0) {
+          state.flash = 0.62
+          state.nextFlash = rnd(6, 13)
+        }
+        if (state.flash > 0) {
+          state.flash = Math.max(0, state.flash - dt * 2.8)
+        }
+      }
+      if (state.flash > 0.01) {
+        ctx.fillStyle = `rgba(226, 236, 255, ${state.flash * 0.55})`
+        ctx.fillRect(0, 0, w, h)
+      }
+    }
+
+    function drawAtmosphere(w, h) {
+      if (wet) {
+        const g = ctx.createLinearGradient(0, h * 0.72, 0, h)
+        g.addColorStop(0, 'rgba(10, 15, 22, 0)')
+        g.addColorStop(1, 'rgba(10, 15, 22, 0.36)')
+        ctx.fillStyle = g
+        ctx.fillRect(0, h * 0.72, w, h * 0.28)
+      }
+      const vig = ctx.createRadialGradient(w * 0.5, h * 0.45, Math.min(w, h) * 0.32, w * 0.5, h * 0.45, Math.max(w, h) * 0.85)
+      vig.addColorStop(0, 'rgba(0, 0, 0, 0)')
+      vig.addColorStop(1, day && !wet ? 'rgba(12, 28, 50, 0.2)' : 'rgba(0, 0, 0, 0.36)')
+      ctx.fillStyle = vig
+      ctx.fillRect(0, 0, w, h)
+    }
+
+    function draw(dt) {
+      const { w, h } = state
+      if (!w || !h) return
+      state.t += dt
+      drawGradient(w, h)
+      drawCelestial(w, h, state.t)
+      drawClouds(w, h, state.t)
+      drawMist(w, h, state.t)
+      drawPrecip(w, h, dt)
+      drawThunder(w, h, dt)
+      drawAtmosphere(w, h)
+    }
+
+    function tick(ts) {
+      state.raf = 0
+      if (reduced || document.hidden) return
+      const dt = state.lastTs ? Math.min(0.05, (ts - state.lastTs) / 1000) : 0
+      state.lastTs = ts
+      draw(dt)
+      state.raf = requestAnimationFrame(tick)
+    }
+
+    function start() {
+      if (reduced || document.hidden || state.raf) return
+      state.lastTs = 0
+      state.raf = requestAnimationFrame(tick)
+    }
+
+    function stop() {
+      if (state.raf) {
+        cancelAnimationFrame(state.raf)
+        state.raf = 0
+      }
+    }
+
+    const ro = new ResizeObserver(resize)
+    ro.observe(canvas)
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) stop()
+      else start()
+    }, { signal })
+
+    mql.addEventListener('change', e => {
+      reduced = e.matches
+      if (reduced) { stop(); draw(0) }
+      else start()
+    }, { signal })
+
+    resize()
+    start()
+
+    return () => {
+      stop()
+      ro.disconnect()
+      ac.abort()
+      for (const entry of textures) {
+        entry.listeners.delete(scheduleStatic)
+      }
+    }
+  }, [cat, day, wind, precip])
+
+  return <canvas ref={ref} className="sky" aria-hidden="true" />
 }

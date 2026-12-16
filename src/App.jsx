@@ -120,7 +120,7 @@ export default function App() {
   // live suggestions as you type (debounced), so you never have to submit to see them
   useEffect(() => {
     const q = query.trim()
-    if (q.length < 2) { setResults([]); return }
+    if (q.length < 2) return
     const id = setTimeout(async () => {
       try { setResults(await geocode(q, lang)) } catch { setResults([]) }
     }, 220)
@@ -171,9 +171,14 @@ export default function App() {
 
         <div className="searchWrap">
           <form className="search" onSubmit={onSearch}>
-            <input value={query} onChange={e => setQuery(e.target.value)} placeholder={t.search} aria-label={t.search}
+            <input value={query} onChange={e => { const v = e.target.value; setQuery(v); if (v.trim().length < 2) setResults([]) }} placeholder={t.search} aria-label={t.search}
               autoComplete="off" onFocus={e => e.target.select()} />
-            <button type="submit" aria-label="search" title={t.search}>→</button>
+            <button type="submit" aria-label={t.search} title={t.search}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.5-3.5" />
+              </svg>
+            </button>
           </form>
           {results.length > 0 && (
             <ul className="results">
@@ -343,5 +348,3 @@ export default function App() {
     </div>
   )
 }
-
-// weather app, consensus of 18 forecast models, colorful icons, hourly + predictions
