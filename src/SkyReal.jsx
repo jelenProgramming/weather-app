@@ -223,7 +223,7 @@ export default function SkyReal({ weather }) {
         if (!entry?.ready || !entry.img.naturalWidth) continue
         const img = entry.img
         const drawH = Math.max(220, h * cfg.h * layer.hScale)
-        const drawW = drawH * (img.naturalWidth / img.naturalHeight)
+        const drawW = Math.max(drawH * (img.naturalWidth / img.naturalHeight), w * 1.03)
         const y = h * (cfg.y + layer.yOff)
         const drift = (t * layer.speed * windFactor) % drawW
         let x = -drift
@@ -231,7 +231,8 @@ export default function SkyReal({ weather }) {
 
         ctx.globalAlpha = Math.min(1, baseOp * layer.op)
         while (x < w) {
-          ctx.drawImage(img, x, y, drawW + 1, drawH)
+          const x0 = Math.round(x)
+          ctx.drawImage(img, x0, y, Math.round(x + drawW) - x0, drawH)
           x += drawW
         }
       }
